@@ -1,0 +1,298 @@
+---
+title: "Restore Assembly Districts 58, 63 and 65 to California's 15th District (73rd-77th Congress)"
+format: html
+editor: source
+---
+
+## Overview
+
+Ron Trigueiro wrote to point out that, in `California_073_to_077.geojson`, the
+boundary between the 13th and 15th districts in Los Angeles turns the wrong
+way at Beverly Boulevard and Western Avenue, leaving the 15th district cut off
+north of Beverly and the 13th wrapped around the west and south of the 14th.
+
+He is right, and the statute shows the error is larger than one stretch of
+Beverly Boulevard. Chapter 181 of the Statutes of 1931
+(`congressional_districts_definition.pdf`) builds each Los Angeles County
+congressional district out of whole assembly districts:
+
+| Congressional district | Assembly districts |
+|---|---|
+| 12 | 49, 50, 51, 53 |
+| 13 | 45, 52, 54, 56 |
+| 14 | 44, 55, 62, 64 |
+| 15 | 57, 58, 63, 65 |
+| 16 | 46, 59, 60, 61 |
+| 17 | 66, 67, 68 |
+| 18 | 69, 70, 71 |
+
+The assembly districts are described street by street in Chapter 180
+(`assembly_districts_definitions.pdf`, which covers districts 45 through 66).
+In the existing file the 15th congressional district is assembly district 57
+alone -- Hollywood north of Beverly Boulevard. Assembly districts 58, 63 and
+65, which run from Beverly Boulevard south through the Wilshire district, West
+Adams and Exposition Park to Slauson Avenue, are attached to the 13th instead.
+
+Everything else checks out. I traced the statute's calls for the perimeter of
+those three assembly districts along present-day street centerlines and laid
+them over the existing shapes:
+
+* West side, against the 16th district (assembly districts 59 and 61):
+  Rossmore, Third, Rimpau, Wilshire, Rimpau, Pico, Victoria, Washington,
+  Bronson, Adams, Crenshaw, then the Baldwin Hills lines and Fifty-second
+  Street, Crenshaw and Slauson.
+* East side, against the 14th district (assembly districts 55 and 62):
+  Westmoreland, Tenth Street (now Olympic Boulevard), the private driveway of
+  Westmoreland Place, Pico, Orchard, Washington, Hoover, Jefferson, Figueroa,
+  the Southern Pacific "air line" (Exposition Boulevard), Hill, Thirty-fifth,
+  Main, Jefferson, Maple, Woodlawn, Santa Barbara Avenue (now Martin Luther
+  King Jr. Boulevard), and Main to Slauson.
+* The 13th/14th line north of Seventh Street (assembly districts 56 and 64):
+  Hoover Street with its jogs at La Fayette Park Place, Occidental Boulevard
+  and Micheltorena Street, then Sunset Boulevard and the Echo Park streets.
+
+The existing boundaries follow all of these. The original drafting of the
+assembly district lines was sound; the three districts were simply dissolved
+into the wrong congressional district. So the fix is to draw the one line that
+is missing -- between assembly district 56 (13th) and assembly district 58
+(15th) -- and move what lies south and west of it into the 15th.
+
+That line, from the statute:
+
+* Assembly district 56 ends "... along the center line of Hoover street to the
+  center line of Seventh street (from the west); thence westerly along the
+  center line of Seventh street to the center line of Vermont avenue; thence
+  northerly along the center line of Vermont avenue to the center line of
+  Beverly boulevard; thence westerly along the center line of Beverly
+  boulevard to the point of beginning" (Beverly and Western).
+* Assembly district 58 begins at Beverly and Rossmore, "thence easterly along
+  the center line of Beverly boulevard to the center line of Vermont avenue;
+  thence southerly along the center line of Vermont avenue to the center line
+  of Seventh street; thence easterly along the center line of Seventh street
+  to the center line of Westmoreland avenue".
+
+So the 13th/15th boundary runs east on Beverly from Western to Vermont, south
+on Vermont to Seventh, and east on Seventh to Westmoreland, where it meets the
+14th. This differs from the suggestion in the original report in one respect:
+the line leaves Beverly at Vermont, not at Hoover. The blocks between Vermont
+and Hoover from Beverly down to Seventh are assembly district 56 and stay in
+the 13th.
+
+```{r}
+#| message: false
+library(tidyverse)
+library(sf)
+library(lwgeom)
+library(tigris)
+options(tigris_use_cache = TRUE)
+sf_use_s2(FALSE)
+
+GEOJSON_FILE <- "../../GeoJson/California_073_to_077.geojson"
+## DATE_AS_STRING / promote_to_multi = FALSE: read every district exactly as stored,
+## so the 18 districts this patch does not touch are written back unchanged.
+ca <- st_read(GEOJSON_FILE, quiet = TRUE, options = "DATE_AS_STRING=YES",
+              promote_to_multi = FALSE)
+cd13 <- ca |> filter(district == 13) |> st_geometry()
+cd14 <- ca |> filter(district == 14) |> st_geometry()
+cd15 <- ca |> filter(district == 15) |> st_geometry()
+```
+
+## The existing districts
+
+```{r}
+#| fig-width: 8
+#| fig-height: 8
+la_box <- st_bbox(c(xmin = -118.40, ymin = 33.97, xmax = -118.20, ymax = 34.17), crs = 4269)
+plot_districts <- function(d, title, extra = NULL) {
+  p <- ggplot() +
+    geom_sf(data = d |> filter(district %in% 13:16), aes(fill = factor(district)),
+            color = "grey20", linewidth = 0.3, alpha = 0.6) +
+    scale_fill_manual("District", values = c("13" = "#1f78b4", "14" = "#33a02c",
+                                              "15" = "#e31a1c", "16" = "#ff7f00")) +
+    coord_sf(xlim = la_box[c(1, 3)], ylim = la_box[c(2, 4)]) +
+    labs(title = title) + theme_minimal()
+  if (!is.null(extra)) p <- p + geom_sf(data = extra, color = "black", linewidth = 1) +
+      coord_sf(xlim = la_box[c(1, 3)], ylim = la_box[c(2, 4)])
+  p
+}
+plot_districts(ca, "Before: the 15th district is assembly district 57 only")
+```
+
+## Drawing the missing line
+
+The three streets come from the Census Bureau's 2024 TIGER/Line roads for Los
+Angeles County. Beverly, Vermont and Seventh are straight and run with the
+compass here, so each is taken between the two cross streets that bound it.
+
+```{r}
+#| message: false
+roads <- roads(state = "CA", county = "Los Angeles", year = 2024, progress_bar = FALSE) |>
+  st_transform(4269) |>
+  st_crop(st_bbox(c(xmin = -118.32, ymin = 34.05, xmax = -118.28, ymax = 34.085), crs = 4269))
+
+street <- function(names) roads |> filter(FULLNAME %in% names) |> st_union()
+beverly      <- street(c("Beverly Blvd", "W Beverly Blvd"))
+western      <- street(c("N Western Ave", "S Western Ave"))
+vermont      <- street(c("N Vermont Ave", "S Vermont Ave"))
+seventh      <- street("W 7th St")
+westmoreland <- street(c("N Westmoreland Ave", "S Westmoreland Ave"))
+
+## Where two streets cross (the mean, should TIGER carry a street as two roadways).
+crossing <- function(a, b) {
+  xy <- st_coordinates(st_cast(st_intersection(a, b), "POINT"))
+  stopifnot(nrow(xy) >= 1, max(dist(rbind(xy, xy))) < 0.0005)
+  colMeans(xy[, 1:2, drop = FALSE])
+}
+p_bev_wes <- crossing(beverly, western)
+p_bev_ver <- crossing(beverly, vermont)
+p_ver_7th <- crossing(vermont, seventh)
+p_7th_wmo <- crossing(seventh, westmoreland)
+rbind(p_bev_wes, p_bev_ver, p_ver_7th, p_7th_wmo)
+
+## The vertices of a street lying strictly between two crossings, ordered along `axis`.
+between <- function(st, from, to, axis) {
+  xy <- unique(st_coordinates(st)[, 1:2])
+  lo <- min(from[axis], to[axis]); hi <- max(from[axis], to[axis])
+  xy <- xy[xy[, axis] > lo & xy[, axis] < hi, , drop = FALSE]
+  xy[order(xy[, axis], decreasing = from[axis] > to[axis]), , drop = FALSE]
+}
+```
+
+The line has to begin and end on corners the existing shapes already have: the
+13th/15th corner at Beverly and Western, and the 13th/14th corner at Seventh
+and Westmoreland. The existing boundaries were digitized from a different
+street file and sit a few meters from the TIGER centerlines, so the two ends of
+the new line are tied to the existing corner vertices.
+
+```{r}
+## Vertices two districts have in common, as a two-column matrix.
+shared_vertices <- function(a, b) {
+  xa <- as_tibble(unique(st_coordinates(a)[, 1:2]))
+  xb <- as_tibble(unique(st_coordinates(b)[, 1:2]))
+  as.matrix(inner_join(xa, xb, by = c("X", "Y")))
+}
+nearest_vertex <- function(xy, p) {
+  d <- sqrt(((xy[, 1] - p[1]) * 92500)^2 + ((xy[, 2] - p[2]) * 111000)^2)
+  list(xy = xy[which.min(d), ], meters = min(d))
+}
+start <- nearest_vertex(shared_vertices(cd13, cd15), p_bev_wes)
+end   <- nearest_vertex(shared_vertices(cd13, cd14), p_7th_wmo)
+c(start_offset_m = start$meters, end_offset_m = end$meters)
+
+line_xy <- rbind(
+  start$xy,
+  between(beverly, p_bev_wes, p_bev_ver, 1),
+  p_bev_ver,
+  between(vermont, p_bev_ver, p_ver_7th, 2),
+  p_ver_7th,
+  between(seventh, p_ver_7th, p_7th_wmo, 1),
+  end$xy
+)
+## interior points to 6 decimal places; the two ends stay exactly on the existing vertices
+n <- nrow(line_xy)
+line_xy[2:(n - 1), ] <- round(line_xy[2:(n - 1), ], 6)
+new_line <- st_sfc(st_linestring(unname(line_xy)), crs = 4269)
+round(as.numeric(st_length(st_transform(new_line, 5070))))
+```
+
+## Split the 13th and enlarge the 15th
+
+```{r}
+pieces <- st_split(cd13, new_line) |> st_collection_extract("POLYGON")
+length(pieces)
+
+## Wilshire and Western is in assembly district 58: that piece moves to the 15th.
+wilshire_western <- st_sfc(st_point(c(-118.309, 34.0617)), crs = 4269)
+moves <- as.logical(st_intersects(pieces, wilshire_western, sparse = FALSE))
+stopifnot(length(pieces) == 2, sum(moves) == 1)
+
+new_cd13 <- pieces[!moves]
+new_cd15 <- st_union(c(cd15, pieces[moves]))
+c(type_13 = as.character(st_geometry_type(new_cd13)),
+  type_15 = as.character(st_geometry_type(new_cd15)),
+  holes_15 = length(new_cd15[[1]]) - 1)
+```
+
+```{r}
+append_rnote <- function(x, text) {
+  x |> mutate(rnote = if_else(
+    rnote == "",
+    sprintf('{"%s"}', text),
+    str_replace(rnote, "\\}$", paste0(',"', text, '"}'))
+  ))
+}
+
+note <- paste(
+  "Fix reported by Ron Trigueiro (see Patches/14-fix_ca_13_15_los_angeles):",
+  "Cal. Stats. 1931, ch. 181 makes the 15th district assembly districts 57,",
+  "58, 63 and 65 and the 13th district assembly districts 45, 52, 54 and 56.",
+  "Assembly districts 58, 63 and 65 had been drawn as part of the 13th. They",
+  "are now in the 15th; the new 13th/15th line follows Beverly Blvd from",
+  "Western Ave to Vermont Ave, Vermont Ave to Seventh St, and Seventh St to",
+  "Westmoreland Ave (Cal. Stats. 1931, ch. 180, assembly districts 56 and",
+  "58), from 2024 TIGER/Line street centerlines."
+)
+
+geoms <- st_geometry(ca)
+geoms[[which(ca$district == 13)]] <- new_cd13[[1]]
+geoms[[which(ca$district == 15)]] <- new_cd15[[1]]
+new_ca <- st_set_geometry(ca, geoms)
+fixed <- new_ca$district %in% c(13, 15)
+new_ca[fixed, ] <- append_rnote(new_ca[fixed, ], note)
+```
+
+## Validate
+
+```{r}
+km2 <- function(g) round(as.numeric(st_area(st_transform(g, 5070))) / 1e6, 2)
+tibble(district = c(13, 15),
+       before_km2 = c(km2(cd13), km2(cd15)),
+       after_km2  = c(km2(new_cd13), km2(new_cd15))) |>
+  mutate(change_km2 = after_km2 - before_km2) |>
+  knitr::kable()
+
+checks <- function(lon, lat) {
+  p <- st_sfc(st_point(c(lon, lat)), crs = 4269)
+  new_ca$district[as.logical(st_intersects(new_ca, p, sparse = FALSE))]
+}
+tribble(
+  ~place,                                         ~assembly, ~expected, ~lon,       ~lat,
+  "Hollywood and Vine",                           57,        15,        -118.3267,  34.1016,
+  "Wilshire and Western",                         58,        15,        -118.3090,  34.0617,
+  "Olympic and Vermont, southwest corner",        58,        15,        -118.2925,  34.0520,
+  "Adams and Western",                            63,        15,        -118.3090,  34.0326,
+  "University of Southern California",            63,        15,        -118.2851,  34.0205,
+  "Memorial Coliseum",                            65,        15,        -118.2879,  34.0141,
+  "Vermont and Slauson, northwest corner",        65,        15,        -118.2925,  33.9900,
+  "Sixth and Vermont, east side",                 56,        13,        -118.2890,  34.0640,
+  "Los Feliz and Vermont, east side",             56,        13,        -118.2900,  34.1050,
+  "Eighth and Westmoreland, east side",           55,        14,        -118.2870,  34.0575
+) |>
+  mutate(found = map2_dbl(lon, lat, checks), ok = found == expected) |>
+  select(place, assembly, expected, found, ok) |>
+  knitr::kable()
+
+## nothing else moved: the 13th and 15th together cover what they covered before,
+## and no two districts overlap
+before_union <- st_union(c(cd13, cd15))
+after_union  <- st_union(c(new_cd13, new_cd15))
+c(all_valid = all(st_is_valid(new_ca)),
+  union_difference_m2 = round(sum(as.numeric(st_area(st_transform(st_sym_difference(before_union, after_union), 5070)))), 3),
+  overlap_13_15_m2 = round(sum(as.numeric(st_area(st_transform(st_intersection(new_cd13, new_cd15), 5070)))), 3),
+  others_untouched = identical(st_geometry(ca)[!fixed], st_geometry(new_ca)[!fixed]))
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 8
+plot_districts(new_ca, "After: the 15th district is assembly districts 57, 58, 63 and 65",
+               extra = new_line)
+```
+
+The black line is the new 13th/15th boundary.
+
+## Write out the corrected file
+
+```{r}
+st_write(new_ca, GEOJSON_FILE, delete_dsn = TRUE, quiet = TRUE)
+```
