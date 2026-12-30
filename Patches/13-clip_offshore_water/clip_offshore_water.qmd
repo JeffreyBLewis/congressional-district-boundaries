@@ -1,0 +1,215 @@
+---
+title: "Clip Four Plans That Extend Into Open Water to the Shoreline"
+format: html
+editor: source
+---
+
+## Overview
+
+Nearly every district in this collection stops at the shoreline. A survey of
+all 9,575 district shapes against the Census Bureau's cartographic-boundary
+state outlines (`cb_2024_us_state_500k`, the outline the 115th-120th Congress
+shapes are drawn inside) found four plans that do not:
+
+| File | Districts | Open water included |
+|---|---|---|
+| `Alaska_086_to_102.geojson` | at-large | about 130,000 km² of ocean |
+| `North Carolina_117_to_117.geojson` | 1, 3, 7 | about 10,000 km² of ocean and sound |
+| `Minnesota_098_to_102.geojson` | 8 (and a little of 7) | about 6,600 km² of Lake Superior |
+| `Delaware_098_to_102.geojson` | at-large | about 1,100 km² of Delaware Bay |
+
+The survey counted only water wider than 500 m, so that differences in how
+finely two sources trace the same shore do not register. After these four the
+next largest figure is 442 km² (`Alaska_103_to_114`), and what remains
+elsewhere is shoreline vintage, not unclipped water: Louisiana's marsh coast
+differs from the 2024 outline by roughly 90 km² in almost every plan since the
+12th Congress, for example. Those plans are left alone. Several older plans
+also stop *short* of the 2024 shoreline (Louisiana 113-114 by about
+2,700 km²), which no clip can change, so this patch does not try to put the
+whole collection on one shoreline. It removes open water from the four plans
+that plainly include it.
+
+```{r}
+#| message: false
+library(tidyverse)
+library(sf)
+sf_use_s2(FALSE)
+```
+
+## The rule
+
+For each district, take the part lying outside the Census land outline and
+break it into pieces. Pieces larger than 1 km² are removed. Smaller pieces are
+kept: they are where a district's own, more detailed boundary weaves across
+the generalized Census shoreline.
+
+The land outline is the union of *all* the state outlines, not just the
+district's own state. Along a river border the older shapes and the Census
+outline often place the state line a few hundred meters apart (Minnesota and
+Wisconsin along the Mississippi and St. Croix, for instance). Measured against
+Minnesota's outline alone those strips look like water to remove, and removing
+them would open gaps between a district and its neighbor in the next state.
+Measured against the national outline they are land and are left alone.
+
+```{r}
+MIN_WATER_KM2 <- 1
+
+cache_dir <- Sys.getenv("CD120_CACHE", unset = tempdir())
+cb_zip <- file.path(cache_dir, "cb_2024_us_state_500k.zip")
+if (!file.exists(cb_zip)) {
+  download.file("https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_state_500k.zip",
+                cb_zip, mode = "wb", quiet = TRUE)
+}
+td <- tempfile(); dir.create(td); unzip(cb_zip, exdir = td)
+outlines <- st_read(list.files(td, pattern = "\\.shp$", full.names = TRUE), quiet = TRUE) |>
+  st_transform("EPSG:4269") |>
+  st_make_valid()
+
+## Equal-area projections for measuring: Alaska Albers for Alaska, CONUS Albers otherwise.
+area_crs <- function(statename) if (statename == "Alaska") "EPSG:3338" else "EPSG:5070"
+km2 <- function(g, statename) as.numeric(st_area(st_transform(g, area_crs(statename)))) / 1e6
+
+## The pieces of one district geometry (an sfc of length 1) outside the outline.
+pieces_outside <- function(g, outline) {
+  out <- suppressMessages(st_difference(g, outline))
+  if (length(out) == 0 || all(st_is_empty(out))) return(out[0])
+  out |> st_collection_extract("POLYGON") |> st_cast("POLYGON")
+}
+
+## Snap coordinates to 6 decimal places (about 0.1 m), the resolution of the
+## Census-derived shapes. Only clipped districts are rounded; every other
+## district is written back with the coordinates it had.
+## Rounding can pinch a ring shut, so the result is repaired and anything that
+## is not a polygon (a stray line or point left by the repair) is discarded.
+round_coordinates <- function(g) {
+  r <- st_as_sfc(st_as_binary(st_set_precision(g, 1e6)), crs = st_crs(g)) |>
+    st_make_valid() |>
+    st_collection_extract("POLYGON") |>
+    st_union()
+  if (inherits(r[[1]], "MULTIPOLYGON") && length(r[[1]]) == 1) r <- st_cast(r, "POLYGON")
+  r
+}
+
+clip_district <- function(g, outline, statename) {
+  p <- pieces_outside(g, outline)
+  if (length(p) == 0) return(list(geometry = g, removed_km2 = 0, n_removed = 0L))
+  a <- km2(p, statename)
+  big <- a > MIN_WATER_KM2
+  if (!any(big)) return(list(geometry = g, removed_km2 = 0, n_removed = 0L))
+  water <- suppressMessages(st_union(p[big]))
+  clipped <- suppressMessages(st_difference(g, water)) |>
+    st_set_precision(1e6) |>
+    st_make_valid() |>
+    st_collection_extract("POLYGON") |>
+    st_union() |>
+    round_coordinates()
+  list(geometry = clipped, removed_km2 = sum(a[big]), n_removed = sum(big))
+}
+```
+
+## Apply
+
+```{r}
+append_rnote <- function(x, text) {
+  x |> mutate(rnote = if_else(
+    rnote == "",
+    sprintf('{"%s"}', text),
+    str_replace(rnote, "\\}$", paste0(',"', text, '"}'))
+  ))
+}
+
+clip_note <- paste(
+  "Clipped to the shoreline (see Patches/13-clip_offshore_water): the source",
+  "shape extended into open water. Every piece of the district larger than",
+  "1 sq km lying outside the Census cb_2024_us_state_500k state outline was",
+  "removed."
+) |> str_replace("state outline", "land outline (all states)")
+
+plans <- tribble(
+  ~file,
+  "Alaska_086_to_102",
+  "Delaware_098_to_102",
+  "Minnesota_098_to_102",
+  "North Carolina_117_to_117"
+)
+
+fix_plan <- function(file) {
+  ## DATE_AS_STRING keeps `lastchange` exactly as stored instead of letting
+  ## GDAL parse it as a datetime and rewrite it in ISO form.
+  old <- st_read(sprintf("../../GeoJson/%s.geojson", file), quiet = TRUE,
+                 options = "DATE_AS_STRING=YES", promote_to_multi = FALSE)
+  ## only the states near this plan, to keep the overlay fast
+  outline <- suppressMessages(st_union(st_filter(outlines, st_as_sfc(st_bbox(old)))))
+  res <- map(seq_len(nrow(old)), \(i) clip_district(st_geometry(old)[i], outline, old$statename[1]))
+  changed <- map_lgl(res, \(r) r$n_removed > 0)
+  ## Rebuild the geometry column one district at a time so that untouched
+  ## districts keep their type (Polygon stays Polygon) as well as their coordinates.
+  geoms <- map(seq_len(nrow(old)), \(i) if (changed[i]) res[[i]]$geometry[[1]] else st_geometry(old)[[i]])
+  new <- st_set_geometry(old, st_sfc(geoms, crs = st_crs(old)))
+  new[changed, ] <- append_rnote(new[changed, ], clip_note)
+  list(file = file, old = old, new = new, outline = outline,
+       summary = tibble(file = file, district = old$district,
+                        pieces_removed = map_int(res, "n_removed"),
+                        removed_km2 = round(map_dbl(res, "removed_km2"), 1),
+                        area_before_km2 = round(km2(st_geometry(old), old$statename[1])),
+                        area_after_km2 = round(km2(st_geometry(new), old$statename[1]))))
+}
+
+fixed <- pmap(plans, fix_plan)
+map(fixed, "summary") |> list_rbind() |> filter(pieces_removed > 0) |> knitr::kable()
+```
+
+Besides Lake Superior, the Minnesota rows include pieces in the boundary lakes
+along the Canadian border, where the 1994 TIGER line and the current Census
+outline place the international boundary differently.
+
+## Before and after
+
+Red is what was removed.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 6
+walk(fixed, function(f) {
+  removed <- suppressMessages(st_difference(st_union(st_make_valid(f$old)), st_union(f$new)))
+  g <- if (f$old$statename[1] == "Alaska") "EPSG:3338" else "EPSG:5070"
+  print(
+    ggplot() +
+      geom_sf(data = st_transform(removed, g), fill = "firebrick", color = NA) +
+      geom_sf(data = st_transform(f$new, g), fill = "grey85", color = "grey30", linewidth = 0.2) +
+      labs(title = f$file) +
+      theme_void()
+  )
+})
+```
+
+## Validate
+
+```{r}
+map(fixed, function(f) {
+  nm <- f$old$statename[1]
+  same_props <- identical(st_drop_geometry(f$old) |> select(-rnote),
+                          st_drop_geometry(f$new) |> select(-rnote))
+  ## water wider than 500 m still outside the outline
+  still_out <- suppressMessages(st_difference(st_union(f$new), f$outline)) |>
+    st_transform(area_crs(nm)) |> st_buffer(-250)
+  ## land inside the outline that the clip took away (should be none)
+  land_lost <- suppressMessages(st_intersection(
+    st_difference(st_union(st_make_valid(f$old)), st_union(f$new)), f$outline))
+  tibble(file = f$file,
+         districts = nrow(f$new),
+         all_valid = all(st_is_valid(f$new)),
+         other_properties_unchanged = same_props,
+         open_water_left_km2 = round(sum(as.numeric(st_area(still_out))) / 1e6, 1),
+         land_lost_km2 = round(sum(km2(land_lost, nm)), 3))
+}) |> list_rbind() |> knitr::kable()
+```
+
+## Write out the corrected files
+
+```{r}
+walk(fixed, function(f) {
+  st_write(f$new, sprintf("../../GeoJson/%s.geojson", f$file), delete_dsn = TRUE,
+           quiet = TRUE)
+})
+```
