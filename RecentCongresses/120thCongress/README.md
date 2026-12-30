@@ -13,7 +13,7 @@ was retrieved from a state government source on 2026-12-29:
 | Louisiana | Act 2 (SB 121), 2026 Regular Session | `LA_Act_2_2026_RS_Shapefile.zip` | Louisiana Legislature, <https://redist.legis.la.gov> |
 | North Carolina | S.L. 2025-95 (SB 249) | `NC_SL_2025-95_Shapefile.zip` | North Carolina General Assembly, <https://www.ncleg.gov/Redistricting> |
 | Ohio | Ohio Redistricting Commission plan adopted 2025-10-31 | `OH_Redistricting_Commission_2025-10-31_adopted_plan.zip` | Ohio Redistricting Commission, <https://redistricting.ohio.gov/maps> |
-| Tennessee | HB 7003 (2026) | `TN_TNMap_congressional_districts_2026.geojson` | State of Tennessee STS-GIS, <https://tnmap.tn.gov/arcgis/rest/services/ADMINISTRATIVE_BOUNDARIES/LEGISLATIVE_DISTRICTS/MapServer/2> |
+| Tennessee | Pub. Ch. 3 (HB 7003), 2nd Extraordinary Session, 2026 | `TN_TNMap_congressional_districts_2026.geojson` | State of Tennessee STS-GIS, <https://tnmap.tn.gov/arcgis/rest/services/ADMINISTRATIVE_BOUNDARIES/LEGISLATIVE_DISTRICTS/MapServer/2> |
 | Texas | HB 4 (2025), PLANC2333 | `TX_PLANC2333.zip` | Texas Legislative Council, <https://data.capitol.texas.gov/dataset/planc2333> |
 | Utah | Court-ordered plan (Nov. 10, 2025) | `UT_UGRC_us_congress_districts_2026_to_2032.geojson` | Utah Geospatial Resource Center, <https://gis.utah.gov/products/sgid/political/us-congressional-districts/> |
 

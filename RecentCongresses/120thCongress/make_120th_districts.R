@@ -114,7 +114,7 @@ plans <- tribble(
     "Ohio Redistricting Commission block assignment file (https://redistricting.ohio.gov/maps) dissolved over 2020 Census TIGER/Line blocks",
   "Tennessee",      "47", "DISTRICT",   FALSE,
     \() st_read(src("TN_TNMap_congressional_districts_2026.geojson"), quiet = TRUE),
-    "HB 7003, 114th Tenn. General Assembly, 2026 extraordinary session (signed May 7, 2026)",
+    "Tenn. Pub. Ch. 3 (HB 7003 / SB 7004), 114th General Assembly, 2nd Extraordinary Session (2026)",
     "State of Tennessee STS-GIS (TNMap), LEGISLATIVE_DISTRICTS/MapServer/2 (https://tnmap.tn.gov)",
   "Texas",          "48", "District",   TRUE,
     \() read_zipped_shp(src("TX_PLANC2333.zip")),
