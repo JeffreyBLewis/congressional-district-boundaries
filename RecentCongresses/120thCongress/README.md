@@ -26,8 +26,9 @@ Notes on processing:
   as shapes.  The script dissolves the Census Bureau's 2020 TIGER/Line blocks
   for Ohio by assigned district.
 * **Shoreline.** The state files run offshore (and, for Ohio, across Lake
-  Erie).  The 115th-119th Congress shapes in this collection come from the
-  Census cartographic boundary files, which stop at the shoreline, so the
+  Erie).  The 115th-119th Congress shapes in this collection stop at the
+  shoreline of the Census cartographic boundary files (see
+  `Patches/15-full_resolution_115_to_120`), so the
   coastal states (all but Tennessee and Utah) are clipped to the Census
   `cb_2024_us_state_500k` state outline.  Detached specks under one hectare
   left by the clip are dropped.  Run with `CLIP_TO_SHORELINE=FALSE` to keep
